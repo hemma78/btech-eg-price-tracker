@@ -1,0 +1,88 @@
+# B.Tech Egypt price tracker — rotating check (GitHub half)
+#
+# FREE ONLY — GitHub Free, private repo, no payment method on file.
+# Free tier: 2,000 Linux minutes/month for private repos.
+# Each run checks ~299 products (one batch of 6) with a polite
+# 500 ms delay, about 4 min/run. 4 runs/day x 30 days = 120 runs/month,
+# about 420 min/month. NOTE: this account (hemma78) is shared with the
+# Dream 2000 tracker, whose hourly workflow uses ~1,440 min/month —
+# combined ~1,860 min/month, inside the free allowance but tight. With
+# no payment method on file, overage is blocked, never billed.
+# NOTE: an hourly schedule here would NOT fit alongside Dream on this
+# shared account, so GitHub runs every 6 hours and the batch is derived
+# from the run index (epoch / 6h % 6), covering all 6 batches over
+# 36 hours. The faster full sweep comes from Muse's hourly rotating
+# checks on the local machine (same hybrid pattern as the Amazon
+# tracker). Do NOT switch this to hourly without re-doing the minutes
+# math above.
+#
+# What this workflow does:
+#   1. Runs a LIVE rotating check: DRY_RUN=0 node src/check.js --batch <N>.
+#      src/check.js is live only when DRY_RUN=0, so the env var below is
+#      required for a live run. Batch = run index % 6, so all 1,791
+#      products are covered every 6 runs. Live mode fetches btech.com
+#      directly (free, no paid service) via the page JSON-LD offers price.
+#      Baselines are set ONLY from a successful first live pull (actual
+#      selling price), never from the site's list/was price. A 30%+ drop
+#      below baseline writes an alert to data/alerts-outbox.json for
+#      Muse to forward on WhatsApp.
+#   2. Commits data/store.json and data/alerts-outbox.json back to the repo.
+#      Those two files are gitignored locally, so they are force-added here
+#      (git add -f) — that is intentional: the repo is the store of record
+#      for baselines and price history. No secrets are ever committed.
+
+name: B.Tech Egypt price check
+
+on:
+  schedule:
+    # Every 6 hours: 00, 06, 12, 18 UTC = 02, 08, 14, 20 EET
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # ~299 products x ~0.8 s (500 ms delay + fetch) = ~4 min/run;
+    # 10 min cap leaves headroom without letting a hung run burn
+    # free minutes.
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 18
+        uses: actions/setup-node@v4
+        with:
+          node-version: '18'
+
+      - name: Rotating price check (live, direct free fetch)
+        env:
+          DRY_RUN: '0'
+        run: |
+          BATCH=$(( ($(date -u +%s) / 21600) % 6 ))
+          echo "Batch $BATCH of 6"
+          node src/check.js --batch $BATCH --batches 6
+
+      - name: Commit updated store and alerts back to the repo
+        # data/alerts-outbox.json only exists when an alert fired; adding both
+        # files in one git add fails the whole step (exit 128) when it is
+        # missing, which also loses data/store.json. Add each file
+        # separately and tolerate the missing one.
+        run: |
+          git config user.name "hemma78"
+          git config user.email "Hemmat78323@gmail.com"
+          git add -f data/store.json || true
+          git add -f data/alerts-outbox.json || true
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "chore: update price store [skip ci]"
+            git push
+          fi

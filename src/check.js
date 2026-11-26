@@ -15,6 +15,12 @@
 //      data/alerts-outbox.json (Muse forwards it), de-duplicated per price.
 //   5. Products outside the 150–40,000 EGP tracking range are NOT
 //      re-added; the list in config/products.json is already filtered.
+// Concurrency: products are fetched by a bounded pool of 8 workers.
+// Each worker waits 500ms between its own requests, so the site sees
+// at most ~16 requests/second and is never hammered. Store mutations
+// are synchronous (single-threaded event loop), so no locking is needed.
+// The store is saved incrementally every 100 processed products, plus
+// at the end, so a killed run keeps the work already done.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -95,13 +101,21 @@ if (dryRun) {
 
 const store = loadStore();
 let checked = 0, baselinesSet = 0, alerts = 0, errors = 0;
-for (const p of products) {
+
+const CONCURRENCY = 8;
+const SAVE_EVERY = 100;
+let processed = 0; // products attempted (checked + errors)
+let nextIndex = 0;
+
+// One product: fetch + record + alert, exactly as the old sequential
+// loop did. The whole block after the fetch is synchronous, so store
+// updates and alert de-duplication are atomic across workers.
+async function processOne(p) {
   const { priceEgp, error } = await fetchSellingPrice(p);
   if (priceEgp == null) {
     console.log(`  ERR ${p.id}: ${error}`);
     errors++;
-    await sleep(DELAY_MS);
-    continue;
+    return;
   }
   const entry = store.products[p.id] ?? (store.products[p.id] = {
     id: p.id, name: p.name, productUrl: p.productUrl, categoryId: p.categoryId, history: [],
@@ -143,7 +157,23 @@ for (const p of products) {
       console.log(`  ALERT ${p.id}: ${entry.baselineEgp} -> ${priceEgp} (${drop.toFixed(1)}%)`);
     }
   }
-  await sleep(DELAY_MS);
 }
+
+// Worker: pull the next product, process it, wait 500ms, repeat.
+// The 500ms delay is per worker, so the site is never hammered.
+async function worker() {
+  for (;;) {
+    const i = nextIndex++;
+    if (i >= products.length) return;
+    await processOne(products[i]);
+    processed++;
+    if (processed % SAVE_EVERY === 0) saveStore(store);
+    await sleep(DELAY_MS);
+  }
+}
+
+await Promise.all(
+  Array.from({ length: Math.min(CONCURRENCY, products.length) }, () => worker()),
+);
 saveStore(store);
 console.log(`DONE. checked: ${checked}, new baselines: ${baselinesSet}, alerts: ${alerts}, errors: ${errors}`);

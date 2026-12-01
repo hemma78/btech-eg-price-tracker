@@ -11,3 +11,8 @@ data/first-pull-progress.json
 # ignored for ordinary local commits.
 data/store.json
 data/alerts-outbox.json
+
+# Encryption boundary (2026-12-01): the key and the plaintext product
+# list never leave this machine — only *.enc files are committed.
+.env
+config/products.json

@@ -6,9 +6,9 @@ node_modules/
 config/products.json.bak-*
 data/prices-first-pull.jsonl
 data/first-pull-progress.json
-# Price store + alerts outbox are the repo's store of record;
-# they are force-added by the workflow (git add -f), so they stay
-# ignored for ordinary local commits.
+# The plaintext store + outbox are never committed; the workflow
+# force-adds only their .enc versions (git add -f), so the plaintext
+# stays ignored for ordinary local commits.
 data/store.json
 data/alerts-outbox.json
 

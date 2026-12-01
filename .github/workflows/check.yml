@@ -1,4 +1,4 @@
-# schedule re-registered 2026-12-01 15:30 EET — no-op, forces GitHub to re-read the schedule
+# schedule re-registered 2026-12-01 15:45 EET — cron moved to off-peak minutes 7,22,37,52 (same 15-min cadence)
 # B.Tech Egypt price tracker — rotating check every 15 min (GitHub half)
 #
 # PUBLIC repo (hemma78/btech-eg-price-tracker) — GitHub Actions minutes are
@@ -49,7 +49,7 @@ name: B.Tech Egypt price check
 on:
   schedule:
     # Every 15 minutes (UTC) — full coverage every 6 runs (90 min)
-    - cron: '*/15 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 permissions:

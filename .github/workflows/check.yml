@@ -1,13 +1,13 @@
-# B.Tech Egypt price tracker — hourly rotating check (GitHub half)
+# B.Tech Egypt price tracker — rotating check every 15 min (GitHub half)
 #
 # PUBLIC repo (hemma78/btech-eg-price-tracker) — GitHub Actions minutes are
-# unlimited for public repos, so the sweep runs EVERY HOUR (changed from
-# every 6 hours on 2026-12-01; the old 2,000-min/month private-repo cap no
+# unlimited for public repos, so the sweep runs EVERY 15 MINUTES (changed
+# from hourly on 2026-12-01; the old 2,000-min/month private-repo cap no
 # longer applies). No payment method on file anywhere; everything is free.
-# Each hourly run checks ~309 products (one batch of 6, batch = UTC hour % 6)
-# with a polite 500 ms delay, about 4-5 min/run. All 1,852 products are
-# covered every 6 runs (every 6 hours). The faster full sweep comes from
-# Muse's hourly full checks on the local machine.
+# Each run checks ~309 products (one batch of 6) with a polite 500 ms
+# delay, about 4-5 min/run. All 1,852 products are covered every 6 runs
+# (every 90 minutes). The faster full sweep comes from Muse's hourly full
+# checks on the local machine.
 #
 # The product list and price history in this repo are ENCRYPTED by design
 # (boundary encryption, 2026-12-01 — same design as the Amazon-4000
@@ -22,10 +22,11 @@
 # What this workflow does:
 #   1. Decrypts the committed .enc files (repo secret), with a count guard
 #      so a failed decrypt fails LOUDLY instead of running a 0-product check.
-#   2. Runs a LIVE rotating check: DRY_RUN=0 node src/check.js --hour <UTC hour>.
+#   2. Runs a LIVE rotating check: DRY_RUN=0 node src/check.js --hour <virtual hour>.
 #      src/check.js is live only when DRY_RUN=0, so the env var below is
-#      required for a live run. Batch = UTC hour % 6, so all products are
-#      covered every 6 hours. Live mode fetches btech.com directly (free,
+#      required for a live run. Every 15 min the virtual hour advances by 1
+#      (UTC hour*4 + minute/15), batch = virtual hour % 6, so all products
+#      are covered every 6 runs (every 90 minutes). Live mode fetches btech.com directly (free,
 #      no paid service) via the page JSON-LD offers price. Baselines are
 #      set ONLY from a successful first live pull (actual selling price),
 #      never from the site's list/was price. A 30%+ drop below baseline
@@ -38,17 +39,16 @@
 #      before the commit step, so it can never be committed by accident.
 #      No secrets are ever committed.
 #
-# INSTALL: this file is .github/workflows/check.yml.new — it CANNOT be pushed
-# via the API (workflow files are 403 via API). Paste its contents into
-# .github/workflows/check.yml in the github.com web UI, after adding the
-# PRODUCTS_ENCRYPTION_KEY repo secret.
+# NOTE: workflow files CANNOT be pushed via the API (403) — edit this file
+# in the github.com web UI. The repo secret PRODUCTS_ENCRYPTION_KEY must
+# exist before the workflow can decrypt.
 
 name: B.Tech Egypt price check
 
 on:
   schedule:
-    # Every hour, on the hour (UTC)
-    - cron: '0 * * * *'
+    # Every 15 minutes (UTC) — full coverage every 6 runs (90 min)
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -122,7 +122,12 @@ jobs:
       - name: Rotating price check (live, direct free fetch)
         env:
           DRY_RUN: '0'
-        run: node src/check.js --hour $(date -u +%H)
+        run: |
+          # Virtual hour: advances by 1 every 15 min, so batch (= virtual
+          # hour % 6) cycles through all 6 batches every 90 minutes.
+          # 10# avoids octal errors on 08/09.
+          HOUR=$(( (10#$(date -u +%H)*4 + 10#$(date -u +%M)/15) % 24 ))
+          node src/check.js --hour $HOUR
 
       - name: Re-encrypt store + outbox before commit (boundary)
         env:

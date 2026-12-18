@@ -23,15 +23,7 @@ adb shell monkey -p maaty.edu.derma_cosmetics -c android.intent.category.LAUNCHE
 sleep 30
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml results/ui-home.xml
 adb exec-out screencap -p > results/shot-home.png
-python3 - <<'PY'
-import re,subprocess
-x=open('results/ui-home.xml').read()
-print('texts:', re.findall(r'text="([^"]+)"',x)[:60])
-m=re.search(r'text="Company"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
-if m:
-    a,b,c,d=map(int,m.groups()); cx,cy=(a+c)//2,(b+d)//2
-    print('tap Company',cx,cy); subprocess.run(['adb','shell','input','tap',str(cx),str(cy)])
-PY
+python3 signin.py
 sleep 20
 for i in $(seq -w 0 34); do
   adb exec-out screencap -p > results/shot-company-$i.png

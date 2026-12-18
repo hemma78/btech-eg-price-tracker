@@ -18,7 +18,7 @@ for i in $(seq 1 60); do
   B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
   echo "boot=$B"; [ "$B" = "1" ] && break; sleep 5
 done
-adb install-multiple -r -g maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk || adb install-multiple -r maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk config.fr.apk
+adb install-multiple -r -g maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk config.fr.apk config.arm64_v8a.apk
 adb shell monkey -p maaty.edu.derma_cosmetics -c android.intent.category.LAUNCHER 1
 sleep 30
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml results/ui-home.xml

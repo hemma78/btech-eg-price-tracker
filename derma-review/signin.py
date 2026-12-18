@@ -42,7 +42,7 @@ if m:
     time.sleep(15)
 x=dump('results/ui-signin4.xml'); print('signin4:',texts(x),flush=True)
 signed=False
-for i in range(48):
+for i in range(24):
     if 'Company' in x or 'Cosmo-Brand' in x or ('Skin' in x and 'Hair' in x):
         print('SIGNED_IN',flush=True); signed=True; break
     if 'password="true"' in x or 'Enter your password' in x or 'Forgot password' in x:

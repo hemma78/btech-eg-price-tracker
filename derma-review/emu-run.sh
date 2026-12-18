@@ -9,7 +9,7 @@ curl -sL -A 'Mozilla/5.0' -o app.xapk 'https://d.apkpure.net/b/XAPK/maaty.edu.de
 ls -lh app.xapk
 unzip -o app.xapk
 yes | sdkmanager --licenses >/dev/null 2>&1 || true
-sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator'
+ls $ANDROID_HOME/system-images/android-34/ 2>/dev/null || sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator'
 echo no | avdmanager create avd -n review -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force
 sudo chmod 666 /dev/kvm || true
 emulator -avd review -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data &
@@ -24,7 +24,8 @@ sleep 30
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml results/ui-home.xml
 adb exec-out screencap -p > results/shot-home.png
 python3 signin.py
-sleep 20
+cd ..; git config user.name review-bot; git config user.email review-bot@users.noreply.github.com; git add derma-review/results; git commit -m 'signin probe results' || true; git push origin HEAD:derma-review || true; cd derma-review
+sleep 5
 for i in $(seq -w 0 34); do
   adb exec-out screencap -p > results/shot-company-$i.png
   adb shell input swipe 540 1850 540 450 500

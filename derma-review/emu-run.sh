@@ -11,6 +11,7 @@ unzip -o app.xapk 'maaty.edu.derma_cosmetics.apk'
 yes | sdkmanager --licenses >/dev/null 2>&1 || true
 sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator'
 echo no | avdmanager create avd -n review -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force
+sudo chmod 666 /dev/kvm || true
 emulator -avd review -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data &
 timeout 120 adb wait-for-device || { echo no-device; ls $ANDROID_AVD_HOME; exit 1; }
 for i in $(seq 1 60); do

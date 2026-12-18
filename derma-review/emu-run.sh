@@ -2,7 +2,8 @@
 set -x
 export ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
 export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-mkdir -p derma-review/results
+mkdir -p derma-review/results $HOME/.android/avd
+export ANDROID_AVD_HOME=$HOME/.android/avd
 cd derma-review
 curl -sL -A 'Mozilla/5.0' -o app.xapk 'https://d.apkpure.net/b/XAPK/maaty.edu.derma_cosmetics?version=latest'
 ls -lh app.xapk
@@ -11,7 +12,7 @@ yes | sdkmanager --licenses >/dev/null 2>&1 || true
 sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator'
 echo no | avdmanager create avd -n review -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force
 emulator -avd review -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data &
-adb wait-for-device
+timeout 120 adb wait-for-device || { echo no-device; ls $ANDROID_AVD_HOME; exit 1; }
 for i in $(seq 1 60); do
   B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
   echo "boot=$B"; [ "$B" = "1" ] && break; sleep 5

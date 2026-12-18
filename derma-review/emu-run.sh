@@ -7,7 +7,7 @@ export ANDROID_AVD_HOME=$HOME/.android/avd
 cd derma-review
 curl -sL -A 'Mozilla/5.0' -o app.xapk 'https://d.apkpure.net/b/XAPK/maaty.edu.derma_cosmetics?version=latest'
 ls -lh app.xapk
-unzip -o app.xapk 'maaty.edu.derma_cosmetics.apk'
+unzip -o app.xapk
 yes | sdkmanager --licenses >/dev/null 2>&1 || true
 sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator'
 echo no | avdmanager create avd -n review -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force
@@ -18,7 +18,7 @@ for i in $(seq 1 60); do
   B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
   echo "boot=$B"; [ "$B" = "1" ] && break; sleep 5
 done
-adb install -r -g maaty.edu.derma_cosmetics.apk || adb install -r maaty.edu.derma_cosmetics.apk
+adb install-multiple -r -g maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk || adb install-multiple -r maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk config.fr.apk
 adb shell monkey -p maaty.edu.derma_cosmetics -c android.intent.category.LAUNCHER 1
 sleep 30
 adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml results/ui-home.xml

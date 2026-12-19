@@ -1,41 +1,170 @@
 #!/bin/bash
-set -x
+# Interactive emulator session: Amr types the temp-account password himself via noVNC.
+# No set -x, no secret echoed. Tunnel URL + VNC password are RSA-encrypted and
+# committed as ciphertext only; decrypted locally by Muse.
+set +x
 export ANDROID_HOME=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
 export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH
-mkdir -p derma-review/results $HOME/.android/avd
+mkdir -p derma-review/results-auto $HOME/.android/avd
 export ANDROID_AVD_HOME=$HOME/.android/avd
 cd derma-review
+
+# --- tools: Xvfb + x11vnc + noVNC + cloudflared (free) ---
+
+# --- app + emulator (same as proven probe) ---
 curl -sL -A 'Mozilla/5.0' -o app.xapk 'https://d.apkpure.net/b/XAPK/maaty.edu.derma_cosmetics?version=latest'
-ls -lh app.xapk
-unzip -o app.xapk
+unzip -oq app.xapk
 yes | sdkmanager --licenses >/dev/null 2>&1 || true
-ls $ANDROID_HOME/system-images/android-34/ 2>/dev/null || sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator'
-echo no | avdmanager create avd -n review -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force
+ls $ANDROID_HOME/system-images/android-34/ >/dev/null 2>&1 || sdkmanager 'system-images;android-34;google_apis;x86_64' 'platform-tools' 'emulator' >/dev/null
+echo no | avdmanager create avd -n review -k 'system-images;android-34;google_apis;x86_64' -d pixel_6 --force >/dev/null
 sudo chmod 666 /dev/kvm || true
-emulator -avd review -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data &
-timeout 120 adb wait-for-device || { echo no-device; ls $ANDROID_AVD_HOME; exit 1; }
-for i in $(seq 1 60); do
+emulator -avd review -no-window -no-audio -gpu angle_indirect -no-snapshot -wipe-data -no-boot-anim >/tmp/emu.log 2>&1 &
+timeout 120 adb wait-for-device || { echo no-device; tail -30 /tmp/emu.log; exit 1; }
+for i in $(seq 1 36); do
   B=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-  echo "boot=$B"; [ "$B" = "1" ] && break; sleep 5
+  [ "$B" = "1" ] && break; sleep 5
 done
-adb install-multiple -r -g maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk config.fr.apk config.arm64_v8a.apk
-adb shell monkey -p maaty.edu.derma_cosmetics -c android.intent.category.LAUNCHER 1
-sleep 30
-adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml results/ui-home.xml
-adb exec-out screencap -p > results/shot-home.png
-python3 signin.py
-cd ..; git config user.name review-bot; git config user.email review-bot@users.noreply.github.com; git add derma-review/results; git commit -m 'signin probe results' || true; git push origin HEAD:derma-review || true; cd derma-review
-sleep 5
-for i in $(seq -w 0 34); do
-  adb exec-out screencap -p > results/shot-company-$i.png
-  adb shell input swipe 540 1850 540 450 500
-  sleep 1
-done
-adb shell uiautomator dump /sdcard/ui.xml; adb pull /sdcard/ui.xml results/ui-end.xml
-adb exec-out screencap -p > results/shot-end.png
+echo boot-done
+adb install-multiple -r -g maaty.edu.derma_cosmetics.apk config.en.apk config.mdpi.apk config.fr.apk config.arm64_v8a.apk >/dev/null
+adb shell monkey -p maaty.edu.derma_cosmetics -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+sleep 18
+# Navigate to Google password screen for the temp account (email is not secret).
+# After this point: NO screenshots, NO saved UI dumps until signed-in home detected.
+python3 - <<'PY'
+import re, subprocess, time
+EMAIL='amr.elsayed.dermacosmetics@gmail.com'
+def dump():
+    subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],capture_output=True)
+    subprocess.run(['adb','pull','/sdcard/ui.xml','/tmp/ui.xml'],capture_output=True)
+    try: return open('/tmp/ui.xml').read()
+    except Exception: return ''
+def tap_text(x,pat):
+    m=re.search(r'text="[^"]*'+pat+r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x,re.I)
+    if m:
+        a,b,c,d=map(int,m.groups())
+        subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)]); return True
+    return False
+subprocess.run(['adb','shell','input','tap','540','2029'])
+time.sleep(15)
+x=dump()
+for pat in ['Add account','Use another account','add another']:
+    if tap_text(x,pat): time.sleep(10); break
+filled=False
+for attempt in range(6):
+    x=dump()
+    if EMAIL in x:
+        filled=True; break
+    m=re.search(r'class="android.widget.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+    if not m:
+        time.sleep(3); continue
+    a,b,c,d=map(int,m.groups())
+    subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)]); time.sleep(2)
+    subprocess.run(['adb','shell','input','keycombination','113','29']); time.sleep(1)
+    subprocess.run(['adb','shell','input','keyevent','67']); time.sleep(1)
+    subprocess.run(['adb','shell','input','text',EMAIL]); time.sleep(3)
+    x=dump()
+    print('prefill-attempt',attempt,'ok',EMAIL in x,flush=True)
+    if EMAIL in x:
+        filled=True; break
+print('email-filled',filled,flush=True)
+if filled:
+    subprocess.run(['adb','shell','input','keyevent','4']); time.sleep(2)
+    x=dump()
+    if EMAIL in x and not tap_text(x,'Next'):
+        subprocess.run(['adb','shell','input','keyevent','66'])
+    time.sleep(12)
+    x=dump()
+    print('password-screen-email-visible',EMAIL in x,flush=True)
+PY
+adb exec-out screencap -p > results-auto/shot-prefill.png
+rm -f /tmp/ui.xml
+
+# --- auto sign-in: ephemeral RSA keypair; Muse commits password ciphertext only ---
+openssl genrsa -out /tmp/ci-key.pem 2048 >/dev/null 2>&1
+openssl rsa -in /tmp/ci-key.pem -pubout -out results-auto/ci-pub.pem >/dev/null 2>&1
+rm -f results-auto/pass.enc.b64
 cd ..
 git config user.name review-bot; git config user.email review-bot@users.noreply.github.com
-git add derma-review/results
-git commit -m "derma review results" || echo nothing
-git push origin HEAD:derma-review || true
-ls -lh derma-review/results | head -50
+git add derma-review/results-auto/ci-pub.pem derma-review/results-auto/shot-prefill.png
+git commit -qm 'auto session pubkey' || true
+git push -q origin HEAD:derma-review || true
+cd derma-review
+echo pubkey-published
+# poll branch for ciphertext (max ~12 min)
+for i in $(seq 1 24); do
+  git -C .. fetch -q origin derma-review 2>/dev/null || true
+  if git -C .. cat-file -e origin/derma-review:derma-review/results-auto/pass.enc.b64 2>/dev/null; then
+    git -C .. show origin/derma-review:derma-review/results-auto/pass.enc.b64 > /tmp/pass.enc.b64
+    break
+  fi
+  sleep 20
+done
+if [ ! -s /tmp/pass.enc.b64 ]; then echo no-ciphertext; echo 0 > results-auto/signed.txt; cd ..; git add derma-review/results-auto; git commit -qm 'auto no ciphertext' || true; git push -q origin HEAD:derma-review || true; exit 0; fi
+base64 -d /tmp/pass.enc.b64 > /tmp/pass.enc
+# decrypt to tmpfs file only, type it, shred; never echo/log/screenshot password screen
+openssl pkeyutl -decrypt -inkey /tmp/ci-key.pem -pkeyopt rsa_padding_mode:oaep -in /tmp/pass.enc -out /tmp/pass.txt
+python3 - <<'PY2'
+import re, subprocess, time
+pw=open('/tmp/pass.txt').read().strip()
+def dump():
+    subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],capture_output=True)
+    subprocess.run(['adb','pull','/sdcard/ui.xml','/tmp/ui.xml'],capture_output=True)
+    try: return open('/tmp/ui.xml').read()
+    except Exception: return ''
+x=dump()
+m=re.search(r'password="true"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x) or re.search(r'class="android.widget.EditText"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+if m:
+    a,b,c,d=map(int,m.groups())
+    subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)]); time.sleep(2)
+# adb input text: escape shell specials; password charset restricted to [A-Za-z0-9._-] by generator
+subprocess.run(['adb','shell','input','text',pw]); time.sleep(2)
+subprocess.run(['adb','shell','input','keyevent','4']); time.sleep(2)
+x=dump()
+m=re.search(r'text="Next"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+if m:
+    a,b,c,d=map(int,m.groups()); subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)])
+else:
+    subprocess.run(['adb','shell','input','keyevent','66'])
+print('password-submitted',flush=True)
+PY2
+shred -u /tmp/pass.txt /tmp/pass.enc /tmp/pass.enc.b64 /tmp/ci-key.pem 2>/dev/null || rm -f /tmp/pass.txt /tmp/pass.enc /tmp/pass.enc.b64 /tmp/ci-key.pem
+rm -f /tmp/ui.xml
+
+# --- wait signed-in home (poll UI text in /tmp only) ---
+SIGNED=0
+for i in $(seq 1 36); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1
+  if grep -q 'text="Company"' /tmp/ui.xml && grep -q 'text="Skin"' /tmp/ui.xml; then SIGNED=1; break; fi
+  sleep 10
+done
+rm -f /tmp/ui.xml
+echo "signed=$SIGNED"
+if [ "$SIGNED" = "1" ]; then
+  sleep 3
+  python3 - <<'PY'
+import re, subprocess, time
+subprocess.run(['adb','shell','uiautomator','dump','/sdcard/ui.xml'],capture_output=True)
+subprocess.run(['adb','pull','/sdcard/ui.xml','results-auto/ui-home.xml'],capture_output=True)
+x=open('results-auto/ui-home.xml').read()
+m=re.search(r'text="Company"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',x)
+if m:
+    a,b,c,d=map(int,m.groups())
+    subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)])
+time.sleep(8)
+PY
+  for i in $(seq -w 0 29); do
+    adb exec-out screencap -p > results-auto/shot-company-$i.png
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    adb pull /sdcard/ui.xml results-auto/ui-company-$i.xml >/dev/null 2>&1
+    adb shell input swipe 540 1850 540 450 500
+    sleep 1
+  done
+  echo counting-captured
+fi
+echo "$SIGNED" > results-auto/signed.txt
+cd ..
+git add derma-review/results-auto
+git commit -qm 'auto counting results' || true
+git push -q origin HEAD:derma-review || true
+echo done

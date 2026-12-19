@@ -45,9 +45,25 @@ function loadStore() {
   if (!existsSync(STORE_FILE)) return { createdAt: new Date().toISOString(), products: {}, alerts: [] };
   return JSON.parse(readFileSync(STORE_FILE, 'utf8'));
 }
+// Price history is CHANGE-ONLY (2026-12-19 size fix): every check used to
+// append a history entry even when the price had not moved, so the store
+// grew until data/store.json.enc crossed GitHub's 100 MB per-file limit
+// (GH001) and every commit/push was rejected. Keeping the first entry of
+// each run of equal prices preserves every actual price change (and when
+// it happened); only redundant same-price timestamps are dropped.
+// Baselines, current prices and alerts are never touched.
+function compactHistory(history) {
+  if (!Array.isArray(history)) return [];
+  const out = [];
+  for (const e of history) {
+    if (out.length === 0 || out[out.length - 1].priceEgp !== e.priceEgp) out.push(e);
+  }
+  return out;
+}
 function saveStore(store) {
   mkdirSync(join(root, 'data'), { recursive: true });
-  writeFileSync(STORE_FILE, JSON.stringify(store, null, 2) + '\n', 'utf8');
+  // Compact JSON (no pretty-print): same data, ~40% smaller on disk.
+  writeFileSync(STORE_FILE, JSON.stringify(store) + '\n', 'utf8');
 }
 function loadOutbox() {
   if (!existsSync(OUTBOX_FILE)) return [];
@@ -100,6 +116,11 @@ if (dryRun) {
 }
 
 const store = loadStore();
+// One-time compaction of the existing history (see compactHistory above);
+// after this, new entries are appended only on an actual price change.
+for (const entry of Object.values(store.products ?? {})) {
+  entry.history = compactHistory(entry.history);
+}
 let checked = 0, baselinesSet = 0, alerts = 0, errors = 0;
 
 const CONCURRENCY = 8;
@@ -128,7 +149,11 @@ async function processOne(p) {
   }
   entry.currentEgp = priceEgp;
   entry.lastCheckedAt = new Date().toISOString();
-  entry.history.push({ at: entry.lastCheckedAt, priceEgp, source: 'btech-direct' });
+  if (!Array.isArray(entry.history)) entry.history = [];
+  const lastHist = entry.history[entry.history.length - 1];
+  if (!lastHist || lastHist.priceEgp !== priceEgp) {
+    entry.history.push({ at: entry.lastCheckedAt, priceEgp, source: 'btech-direct' });
+  }
   checked++;
   const drop = dropPct(entry.baselineEgp, priceEgp);
   if (drop !== null && drop >= ALERT_THRESHOLD_PCT) {
